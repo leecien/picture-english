@@ -23,6 +23,11 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      - name: 診斷：Google Maven 上的 Home 函式庫
+        continue-on-error: true
+        run: |
+          curl -s https://dl.google.com/dl/android/maven2/com/google/android/gms/group-index.xml | grep -i home || true
+          curl -s https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-home/maven-metadata.xml || true
       - name: 編譯 APK
         run: |
           chmod +x gradlew

@@ -45,7 +45,6 @@ android {
 dependencies {
     // Google Home APIs。「+」= 自動抓最新版；編譯成功後，建議把 Android Studio 顯示的版本號固定寫進來。
     implementation("com.google.android.gms:play-services-home:+")
-    implementation("com.google.android.gms:play-services-home-types:+")
 
     implementation(platform("androidx.compose:compose-bom:2025.06.00"))
     implementation("androidx.compose.ui:ui")
