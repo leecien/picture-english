@@ -8,3 +8,6 @@ captures/
 .kotlin/
 *.keystore
 *.jks
+
+# 固定的除錯簽名金鑰（讓 SHA-1 每次都一樣，Google 後台只要登記一次）
+!app/debug.keystore

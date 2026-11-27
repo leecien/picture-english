@@ -1,0 +1,44 @@
+name: 編譯家庭中控 APK
+
+on:
+  push:
+    paths:
+      - 'home-hub/**'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: home-hub
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: 編譯 APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+      - name: 上傳 APK（Actions 頁面下載）
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-hub-apk
+          path: home-hub/app/build/outputs/apk/debug/*.apk
+      - name: 發布到 Releases（平板可直接下載）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk home-hub.apk
+          gh release delete apk-latest -y --cleanup-tag || true
+          gh release create apk-latest home-hub.apk \
+            --title "家庭中控 APK（最新版）" \
+            --notes "自動編譯自 ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}。下載 home-hub.apk 安裝即可。" \
+            --prerelease --target "$GITHUB_SHA"

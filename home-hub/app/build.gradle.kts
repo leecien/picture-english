@@ -17,6 +17,16 @@ android {
         versionName = "1.0"
     }
 
+    // 固定簽名：每次編出來的 APK 指紋（SHA-1）都一樣
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
