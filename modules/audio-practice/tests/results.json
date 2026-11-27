@@ -1,5 +1,5 @@
 {
- "date": "2026-11-17T14:23:17.290Z",
+ "date": "2026-11-27T16:51:04.877Z",
  "results": [
   [
    "PASS",
@@ -135,11 +135,11 @@
   ],
   [
    "PASS",
-   "沒說話 → no-speech（錄到聲音時）"
+   "錄到聲音但辨識 no-speech → recognition-empty（錄音已保留，不計分）"
   ],
   [
    "PASS",
-   "網路／服務失敗 → recognition-failed"
+   "網路／服務失敗 → recognition-network（分開於沒說話）"
   ],
   [
    "PASS",

@@ -60,6 +60,7 @@ const AudioSession = (() => {
       "部分文字 " + d.partialChars + " 字元・最後文字 " + d.finalChars + " 字元",
       r ? "錄音 " + (r.ok ? "有" : "失敗" + (r.error ? "（" + r.error + "）" : "")) + "・" + r.bytes + " bytes" + (r.durationMs ? "・" + Math.round(r.durationMs) + " ms" : "") + "・音量" + (r.levelMeasured ? (r.silent ? "量到無聲" : "量到有聲") : "無法量測") + "・可回放 " + (r.playable ? "是" : "否") : "錄音：這次沒有錄音",
       (d.recordSkipped ? "已知衝突：只辨識。" : "") + (d.recordConflict ? "偵測到收音衝突。" : ""),
+      d.engineLine ? "引擎事件：" + d.engineLine : "",
     ].filter(Boolean).join("\n");
   }
   function render() {
@@ -97,6 +98,8 @@ const AudioSession = (() => {
     q("as-stop").disabled = releasing;
     q("as-cancel").hidden = !busy;
     q("as-replay").hidden = !s.recordingUrl;
+    q("as-sr-only").hidden = finished || s.listenOnly || !s.srOnlyNext;
+    q("as-sr-only").disabled = busy || s.paused;
     q("as-replay").disabled = busy || s.paused;
     q("as-independent").hidden = finished || s.listenOnly || st.phase === "independent" || !st.shadowPassed;
     q("as-independent").disabled = busy || s.paused;
@@ -155,7 +158,8 @@ const AudioSession = (() => {
   /* AUDIO-INCIDENT-01: a recording the player can hear back, but no recognised text. The engine labels every
      recognition ending without a final result 「沒有聽到說話」; when the round's own recording holds sound that is
      not evidence of silence. Classified here so the message, the word marks and the next try are right. */
-  const RECOG_EMPTY = new Set(["no-speech", "recognition-failed"]);
+  // 0.2.0 codes (no-speech / recognition-failed with a heard recording) and the 0.2.1 engine's own codes
+  const RECOG_EMPTY = new Set(["no-speech", "recognition-failed", "recognition-empty", "recognition-empty-unmeasured", "recognition-no-final", "recognition-network", "recognition-aborted"]);
   function heardRecording(r) {
     return !!(r && r.ok !== false && !r.silent && r.error !== "no-sound" && r.playable !== false && r.blob && r.blob.size);
   }
@@ -168,6 +172,8 @@ const AudioSession = (() => {
       partialChars: (extra.partial || "").length, finalChars: alts.length ? String(alts[0] || "").length : 0,
       recording: r ? { ok: r.ok !== false, error: r.error || "", silent: !!r.silent, bytes: r.blob ? r.blob.size : 0, durationMs: r.durationMs || null, levelMeasured: r.levelMeasured !== false, playable: r.playable !== false } : null,
       recordSkipped: !!(result && result.recordSkipped), recordConflict: !!(result && result.recordConflict), recognitionOnlyRetry: !!extra.srOnly,
+      // engine 0.2.1+: event timeline (start / audio / sound / speech / result / error / end, ms), raw browser error
+      engineLine: result && result.diag && a && typeof a.diagSummary === "function" ? a.diagSummary(result.diag) : "",
     };
   }
   const notScored = (en) => ({ status: "not-scored", items: String(en).split(/\s+/).filter(Boolean).map((w) => ({ word: w, state: "pending", label: "尚未評分" })) });
@@ -175,14 +181,15 @@ const AudioSession = (() => {
     const a = api();
     diagnose(s, result, extra);
     // clear recording + no recognised text: a technical state, never a wrong answer or a silence verdict
-    if (!result.ok && RECOG_EMPTY.has(result.error) && heardRecording(result.recording)) {
+    if (!result.ok && RECOG_EMPTY.has(result.error) && (heardRecording(result.recording) || result.recordingKept)) {
       keepRecording(result.recording);
       s.comparison = notScored(item.en);
-      const partial = extra.partial ? " 辨識只收到部分文字，沒有最後結果。" : "";
-      // bounded: one recognition-only retry per item, said out loud, never automatic
-      const offer = !extra.srOnly && !st.srOnlyUsed && !result.recordSkipped;
+      const engineSays = result.error !== "recognition-failed" && /^recognition-/.test(result.error) && result.message; // 0.2.1 codes carry the right wording
+      const partial = (extra.partial || result.partial) && result.error !== "recognition-no-final" ? " 辨識只收到部分文字，沒有最後結果。" : "";
+      // bounded: one recognition-only retry per item, said out loud, never automatic (0.2.1 asks via result.retry)
+      const offer = !extra.srOnly && !st.srOnlyUsed && !result.recordSkipped && (result.retry ? result.retry.mode === "listen-only" : result.error !== "recognition-empty-unmeasured");
       if (offer) s.srOnlyNext = true;
-      message("錄音已保留，但未辨識到文字；可重播或重試，這次不計分。" + partial + (offer ? " 下一次會改成只做辨識（不同時錄音）：按「開始跟讀」後再說一次，那一次不會保留錄音。" : ""));
+      message((engineSays || "錄音已保留，但未辨識到文字；可重播或重試，這次不計分。") + partial + (offer ? " 可以按「改只辨識再試一次」：不同時錄音，請再說一次，那一次不會保留錄音。" : ""));
       return;
     }
     const notice = result.recordSkipped || result.recordConflict ? " 本次未保留錄音；裝置收音衝突時改為只辨識，可另外使用「只錄音回放」。" : result.recording && result.recording.levelMeasured === false ? " 無法確認音量；可以回放自行確認，不會判為沒聲音。" : "";
@@ -239,9 +246,9 @@ const AudioSession = (() => {
   function build() {
     if (el) return;
     el = document.createElement("section"); el.id = "audio-session"; el.className = "audio-session"; el.hidden = true; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "錄音與跟讀練習");
-    el.innerHTML = '<div class="aus-inner"><header><button id="as-close" type="button">← 返回</button><h1 id="as-label">錄音與跟讀</h1><span id="as-count"></span></header><label class="aus-choice"><input id="as-listen-only" type="checkbox">聆聽模式（不收音、不計分）</label><p id="as-steps" class="aus-steps"></p><div id="as-paused" class="aus-pause" hidden><p>已停止播放與收音。回來後請自行繼續。</p><button id="as-resume" type="button">我準備好了</button></div><article class="aus-card"><h2 id="as-phase"></h2><p id="as-english" class="aus-english"></p><p id="as-chinese"></p><p id="as-partial" class="aus-partial" aria-live="polite"></p><div id="as-feedback" class="aus-feedback"></div><p id="as-message" class="aus-message" role="status"></p><details id="as-diag" class="aus-diag" hidden><summary>診斷摘要（這次收音的技術狀態）</summary><pre id="as-diag-body"></pre></details><div id="as-meter-wrap" hidden><label>收音音量 <meter id="as-meter" min="0" max="1" value="0"></meter></label></div><div class="aus-actions"><button id="as-demo" type="button">🔊 聽示範</button><button id="as-start" class="aus-primary" type="button">🎤 開始跟讀</button><button id="as-stop" class="aus-primary" type="button" hidden>說完了</button><button id="as-cancel" type="button" hidden>取消本次</button><button id="as-replay" type="button" hidden>▶ 播放我的錄音</button><button id="as-record-only" type="button">只錄音回放（不判讀）</button></div><label class="aus-choice"><input id="as-record-copy" type="checkbox" checked>跟讀時同時保留錄音（收音衝突時可關閉）</label><label class="aus-choice"><input id="as-replay-gain" type="checkbox" checked>回放音量平衡（裝置支援時）</label><p id="as-capability" class="aus-small"></p><div class="aus-actions"><button id="as-independent" type="button" hidden>試著自己念</button><button id="as-help" type="button" hidden>需要示範，回到跟讀</button><button id="as-next" class="aus-primary" type="button" hidden>下一項</button><button id="as-skip" type="button">略過這項（不計完成）</button></div></article><p class="aus-small">綠色表示語音辨識聽到這個字。漏字、不同詞和不確定都有文字提示；這不是精準音素、口音或句意評分；跟讀允許辨識器以同音字轉寫。錄音只保留在本次瀏覽器畫面，離開即釋放，不會自動上傳。</p></div>';
+    el.innerHTML = '<div class="aus-inner"><header><button id="as-close" type="button">← 返回</button><h1 id="as-label">錄音與跟讀</h1><span id="as-count"></span></header><label class="aus-choice"><input id="as-listen-only" type="checkbox">聆聽模式（不收音、不計分）</label><p id="as-steps" class="aus-steps"></p><div id="as-paused" class="aus-pause" hidden><p>已停止播放與收音。回來後請自行繼續。</p><button id="as-resume" type="button">我準備好了</button></div><article class="aus-card"><h2 id="as-phase"></h2><p id="as-english" class="aus-english"></p><p id="as-chinese"></p><p id="as-partial" class="aus-partial" aria-live="polite"></p><div id="as-feedback" class="aus-feedback"></div><p id="as-message" class="aus-message" role="status"></p><details id="as-diag" class="aus-diag" hidden><summary>診斷摘要（這次收音的技術狀態）</summary><pre id="as-diag-body"></pre></details><div id="as-meter-wrap" hidden><label>收音音量 <meter id="as-meter" min="0" max="1" value="0"></meter></label></div><div class="aus-actions"><button id="as-demo" type="button">🔊 聽示範</button><button id="as-start" class="aus-primary" type="button">🎤 開始跟讀</button><button id="as-stop" class="aus-primary" type="button" hidden>說完了</button><button id="as-cancel" type="button" hidden>取消本次</button><button id="as-replay" type="button" hidden>▶ 播放我的錄音</button><button id="as-sr-only" type="button" hidden>改只辨識再試一次（本次不保留錄音）</button><button id="as-record-only" type="button">只錄音回放（不判讀）</button></div><label class="aus-choice"><input id="as-record-copy" type="checkbox" checked>跟讀時同時保留錄音（收音衝突時可關閉）</label><label class="aus-choice"><input id="as-replay-gain" type="checkbox" checked>回放音量平衡（裝置支援時）</label><p id="as-capability" class="aus-small"></p><div class="aus-actions"><button id="as-independent" type="button" hidden>試著自己念</button><button id="as-help" type="button" hidden>需要示範，回到跟讀</button><button id="as-next" class="aus-primary" type="button" hidden>下一項</button><button id="as-skip" type="button">略過這項（不計完成）</button></div></article><p class="aus-small">綠色表示語音辨識聽到這個字。漏字、不同詞和不確定都有文字提示；這不是精準音素、口音或句意評分；跟讀允許辨識器以同音字轉寫。錄音只保留在本次瀏覽器畫面，離開即釋放，不會自動上傳。</p></div>';
     document.body.appendChild(el);
-    q("as-close").onclick = close; q("as-demo").onclick = playDemo; q("as-start").onclick = () => begin(false); q("as-record-only").onclick = () => begin(true); q("as-stop").onclick = stopCapture; q("as-replay").onclick = replay; q("as-next").onclick = next; q("as-skip").onclick = next;
+    q("as-close").onclick = close; q("as-demo").onclick = playDemo; q("as-start").onclick = () => begin(false); q("as-sr-only").onclick = () => { if (session && session.srOnlyNext) begin(false); }; q("as-record-only").onclick = () => begin(true); q("as-stop").onclick = stopCapture; q("as-replay").onclick = replay; q("as-next").onclick = next; q("as-skip").onclick = next;
     q("as-cancel").onclick = () => { stopWork(); releaseRecording(); message("這次已取消，沒有計入完成。可以準備好再試。"); render(); };
     q("as-independent").onclick = () => { if (!state() || !state().shadowPassed) return; stopWork(); releaseRecording(); state().phase = "independent"; session.comparison = null; session.partial = ""; message("現在看中文，自己說英文。這次不先播示範。"); render(); };
     q("as-help").onclick = () => { stopWork(); releaseRecording(); state().phase = "demo"; state().demoHeard = false; state().shadowPassed = false; session.comparison = null; message("回到跟讀，先聽示範再練習。這次沒有計獨立完成。"); render(); };
