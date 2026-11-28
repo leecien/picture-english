@@ -2287,6 +2287,17 @@ const RPG = (() => {
   }
 
   /* ---------- battles: one question per turn (Battle.start ctx.make) ---------- */
+  /* A-BATTLE-NOREPEAT-02: the first of these scenes that still has a line not shown in a recent practice battle;
+     if every one is used up, the battle says so and asks a word instead (Battle.ask handles `exhausted`). */
+  function freshScene(list) {
+    // the scene with the most lines never shown first (ties keep the given order: the current stage first)
+    list = list.map((t, i) => [t, i, Learn.freshCount ? Learn.freshCount(t.cat, t.scene) : 0]).sort((a, b) => b[2] - a[2] || a[1] - b[1]).map((x) => x[0]);
+    for (const t of list) {
+      const q = Learn.sceneQuestion(t.cat, t.scene, null, { mode: "listen", ctx: "battle" });
+      if (!q.exhausted) return q;
+    }
+    return { exhausted: true, scope: "scenes", ctx: "battle" };
+  }
   function buddyCtx() {
     return withLumi() ? { name: "露米", bond: bondLv(), look: lumiLook() } : null;
   }
@@ -2326,11 +2337,8 @@ const RPG = (() => {
         kind === "word"
           ? () => Learn.wordQuestion((w) => w.th === "transport", null, "battle")
           : kind === "listen"
-            ? () => Learn.sceneQuestion(s.cat, s.scene, null, { mode: "listen", ctx: "battle" })
-            : () => {
-                const t = done[Math.floor(Math.random() * done.length)];
-                return Learn.sceneQuestion(t.cat, t.scene, null, { mode: "listen", ctx: "battle" });
-              };
+            ? () => freshScene([s, ...done.filter((t) => t !== s)])
+            : () => freshScene(shuffle(done.slice()));
     } else if (typeof WorldRegions !== "undefined" && WorldRegions.has(m.id)) {
       const quest = WorldRegions.next(m.id, data.regions) || m.quests.at(-1);
       make = (b) => { const ref = quest.questionRefs[(b.turn - 1) % quest.questionRefs.length]; return Learn.sceneQuestion(ref.cat, ref.scene, ref.index, {mode:ref.mode,ctx:`region:${m.id}:field`}); };

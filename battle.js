@@ -183,6 +183,53 @@ const Battle = (() => {
      MP pays for optional help (heal / shield / +5 s) and never blocks answering; right answers restore a little MP.
      ctx: { region, make(B) -> question, tutorial, phases:[{until, label}], chase:{start,max}, companion, onEnd(result, drops) } */
   let B = null;
+  /* ---------- A-BATTLE-COMBO-01: skills and combos ----------
+     A skill is picked before answering (picking is not an answer) and goes off only on an independent right answer;
+     only then is its MP spent. Wrong / timeout: nothing is spent, the foe attacks as usual, the chain breaks.
+     Assisted (hint to one option / companion fix): no skill, no combo. One settlement per question: the animation is
+     only shown, damage / XP / drops are decided once in heroHits. Not used in boss seals (the question count decides)
+     or the gull chase. Numbers are a first tunable set. */
+  const SKILLS = {
+    wind: { name: "風刃", icon: "🌀", mp: 5, mult: 1.3, fx: "wind", desc: "快攻" },
+    fire: { name: "火焰", icon: "🔥", mp: 7, mult: 1.15, fx: "fire", desc: "攻擊，留下破甲" },
+    ward: { name: "護盾", icon: "💠", mp: 6, mult: 1, fx: "ward", desc: "答對後擋下一次攻擊" },
+  };
+  const COMBOS = {
+    "fire>wind": { name: "火風連攜", fx: "combo-fw", mult: 1.6, desc: "上一招火焰 → 這次風刃" },
+    "ward>fire": { name: "守勢強攻", fx: "combo-wf", mult: 1.4, keepGuard: true, desc: "護盾還在 → 這次火焰" },
+  };
+  const ARMOR_TURNS = 2, ARMOR_MULT = 1.25;
+  const skillsOn = () => B && !B.quota && !B.chase;
+  /* Effect player. Placeholder CSS effects now; the coordinator's sheets plug in with BattleVfx.register(kind,
+     {src, frames:[{x,y,w,h}], ms}) and play through the same call. Reduced motion (the battle's ✨ switch or the
+     system setting) shows no moving effect, only the text pops and hit feedback. Effects stay inside the
+     fighter areas, never over the question, options or buttons. Durations: wind .45 s, fire .55 s, ward .6 s, combo .8 s. */
+  const VFX_MS = { wind: 450, fire: 550, ward: 600, "combo-fw": 800, "combo-wf": 800 };
+  const sheets = {};
+  const lowMotion = () => !!(st.pref && st.pref.lowfx) || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  function vfx(kind, side) {
+    if (lowMotion()) return 0;
+    const host = $(side === "me" ? "bt-me" : "bt-foe");
+    if (!host) return 0;
+    const el = document.createElement("i"),
+      sh = sheets[kind],
+      ms = (sh && sh.ms) || VFX_MS[kind] || 500;
+    el.className = "bt-fx fx-" + kind;
+    el.setAttribute("aria-hidden", "true");
+    host.appendChild(el);
+    if (sh && sh.frames && sh.frames.length) {
+      el.classList.add("sheet");
+      let i = 0;
+      const step = () => {
+        const f = sh.frames[i++];
+        if (!f || !el.isConnected) return el.remove();
+        Object.assign(el.style, { backgroundImage: `url(${sh.src})`, backgroundPosition: `-${f.x}px -${f.y}px`, width: f.w + "px", height: f.h + "px" });
+        setTimeout(step, ms / sh.frames.length);
+      };
+      step();
+    } else setTimeout(() => el.remove(), ms);
+    return ms;
+  }
   const BOSS_PHASES = [
     { until: 0.66, label: "第一階段：看清招式", intents: ["attack", "charge", "guard"], timeScale: 1, attackScale: 1 },
     { until: 0.30, label: "第二階段：共鳴解放", intents: ["charge", "drain", "attack"], timeScale: 0.9, attackScale: 1.15 },
@@ -230,7 +277,9 @@ const Battle = (() => {
     const me = [];
     if (B.combo) me.push(`🔥 連答 ${B.combo}`);
     if (B.power) me.push("⚡ 下一擊強化");
-    if (B.guard) me.push("🛡️ 護盾");
+    if (B.guard) me.push(B.wardSkill ? "💠 護盾（技能）" : "🛡️ 護盾");
+    if (B.skill) me.push(`已選：${SKILLS[B.skill].icon}${SKILLS[B.skill].name}${comboFor(B.skill) ? "（" + comboFor(B.skill).name + "）" : ""}`);
+    if (B.armor) me.push(`🔥 破甲 ${B.armor}`);
     if (B.comp) me.push(`🧚 能量 ${B.comp.energy}/3`);
     $("bt-me-tags").textContent = me.join("　");
     paint();
@@ -242,6 +291,7 @@ const Battle = (() => {
     if (boss) ctx = { ...ctx, phases: ctx.phases ? ctx.phases.map((p, i) => ({ ...BOSS_PHASES[Math.min(i, 2)], ...p })) : BOSS_PHASES };
     B = {
       tok, mob, look: mob.look, hp: mob.look.hp || 30, maxHp: mob.look.hp || 30, ctx, turn: 0, combo: 0, power: false, guard: 0,
+      skill: null, lastSkill: null, armor: 0, wardSkill: false, cast: null,
       foeShield: !!mob.look.shield, intent: "", phase: "", q: null, settled: true, paused: false, timer: null,
       boss, chase: ctx.chase || null, dist: ctx.chase ? ctx.chase.start : 0,
       comp: ctx.companion ? { ...ctx.companion, energy: 0, hintLeft: 1, healed: false } : null,
@@ -309,7 +359,16 @@ const Battle = (() => {
     }
     if (B.quota) B.phase = `${B.quota.label}（第 ${B.quota.asked + 1}/${B.quota.n} 題，首次答對 ${B.quota.first}/${B.quota.need}）`;
     B.intent = nextIntent();
-    const q = trim(B.ctx.make(B));
+    let made = B.ctx.make(B);
+    // A-BATTLE-NOREPEAT-02: every sentence of this situation has been shown lately → say so, switch to a word
+    // question instead of repeating an old line (the history is not cleared quietly)
+    if (made && made.exhausted) {
+      B.exhausted = true;
+      made = Learn.wordQuestion(null, null, "battle");
+      made.note = "這個情境的句子最近都出過了，這一題改練單字，不重複舊句。";
+    }
+    const q = trim(made);
+    if (Learn.noteBattle) Learn.noteBattle(q);
     B.q = q;
     B.settled = false;
     B.used = {};
@@ -328,13 +387,14 @@ const Battle = (() => {
       ["time", "⏳ +5 秒", 4, practice],
     ];
     $("bt-act").innerHTML = `<div class="bt-q">
-      <div class="bt-top"><span class="bt-turn">第 ${B.turn} 題${B.chase ? " · 追海鷗" : ""}</span>${B.quota ? "" : `<button type="button" id="bt-mode" class="bt-mini">${practice ? "🌱 練習（不限時）" : "⏱ 限時"}</button>`}<button type="button" id="bt-hold" class="bt-mini" aria-label="暫停">⏸</button><button type="button" id="bt-run" class="bt-mini">🏃 逃跑</button></div>
+      <div class="bt-top"><span class="bt-turn">第 ${B.turn} 題${B.chase ? " · 追海鷗" : ""}</span>${B.quota ? "" : `<button type="button" id="bt-mode" class="bt-mini">${practice ? "🌱 練習（不限時）" : "⏱ 限時"}</button>`}<button type="button" id="bt-hold" class="bt-mini" aria-label="暫停">⏸</button><button type="button" id="bt-run" class="bt-mini">🏃 逃跑</button><button type="button" id="bt-fx" class="bt-mini" aria-pressed="${lowMotion() ? "true" : "false"}">${lowMotion() ? "✨ 特效：減少" : "✨ 特效：開"}</button></div>
       ${B.boss ? `<div class="bt-boss-phase"><b>⚔️ ${esc(B.phase)}</b><small>${esc(intentText())}</small></div>` : ""}
       <div class="bt-clock" ${practice ? "hidden" : ""}><i id="bt-clock-bar"></i><span id="bt-clock-n"></span></div>
       <div class="qz-p">${q.prompt}</div>
       ${q.audio ? `<button class="qz-say" type="button" id="bt-say">🔊 ${esc(q.audio.label || "再聽一次")}</button>` : ""}
       <div class="qz-o${q.options.some((o) => o.wide) ? " wide" : ""}${q.cols ? " c" + q.cols : ""}">${Learn.optionsHTML(q, true)}</div>
       <div class="qz-f" role="status" id="bt-feedback"></div>
+      ${skillsOn() ? skillRow() : ""}
       <div class="bt-help">${help.map(([k, label, mp, off]) => `<button type="button" data-help="${k}" ${st.mp < mp || off ? "disabled" : ""}>${label}<small>MP ${mp}</small></button>`).join("")}<button type="button" data-help="berry" ${count("berry") && st.hp < m.maxHp ? "" : "disabled"}>🍓<small>×${count("berry")}</small></button>${B.comp ? `<button type="button" data-help="hint" class="bt-buddy-hint" ${B.comp.hintLeft ? "" : "disabled"}>🧚 提示<small>每場 ${B.comp.hintLeft} 次</small></button>` : ""}</div>
     </div>`;
     if ($("bt-mode")) $("bt-mode").onclick = () => {
@@ -344,6 +404,13 @@ const Battle = (() => {
       if (st.pref.practice) stopClock();
     };
     $("bt-hold").onclick = () => hold("已暫停");
+    $("bt-fx").onclick = () => {
+      st.pref.lowfx = !st.pref.lowfx;
+      persist();
+      $("bt-fx").textContent = lowMotion() ? "✨ 特效：減少" : "✨ 特效：開";
+      $("bt-fx").setAttribute("aria-pressed", lowMotion() ? "true" : "false");
+    };
+    bindSkills();
     $("bt-run").onclick = flee;
     $("bt-act").querySelectorAll("[data-help]").forEach((b) => (b.onclick = () => helpAct(b.dataset.help)));
     $("bt-act").querySelectorAll(".qz-o button").forEach((b) => (b.onclick = () => settle(q.options[+b.dataset.i].ok ? "right" : "wrong", +b.dataset.i)));
@@ -352,6 +419,7 @@ const Battle = (() => {
     else if (B.intent === "drain" || B.intent === "mend") log(intentText());
     else if (B.foeShield) log(`${B.look.name} 展開了${(B.look.shield || {}).name || "護盾"}，答對可以破盾。`);
     else if (!B.chase) log(`${B.look.name} 等著你的答案……`);
+    if (q.note) log(q.note);
     // Listening: clock starts only after the audio has really played and the options are usable.
     const go = () => {
       if (!live(tok) || B.q !== q || B.settled) return;
@@ -521,6 +589,37 @@ const Battle = (() => {
       }
     });
   }
+  /* Skill row: MP cost, whether it can be used now, and which pick would make a combo. Picking is not answering. */
+  function comboFor(k) {
+    if (!B || !k) return null;
+    if (k === "wind" && B.lastSkill === "fire") return COMBOS["fire>wind"];
+    if (k === "fire" && B.guard && B.wardSkill) return COMBOS["ward>fire"];
+    return null;
+  }
+  function skillRow() {
+    const nextHint = B.lastSkill === "fire" ? "下一步：選🌀風刃並答對 → 火風連攜" : B.guard && B.wardSkill ? "護盾還在：選🔥火焰並答對 → 守勢強攻" : "選一招再作答；答對才放出、才扣 MP。不選就是普通攻擊（不耗 MP）";
+    return `<div class="bt-skills" role="group" aria-label="技能"><p class="bt-skill-hint" id="bt-skill-hint">${esc(nextHint)}</p>${Object.entries(SKILLS)
+      .map(([k, sk]) => {
+        const c = comboFor(k);
+        return `<button type="button" data-skill="${k}" aria-pressed="${B.skill === k}" ${st.mp < sk.mp ? "disabled" : ""}>${sk.icon} ${sk.name}<small>MP ${sk.mp}・${esc(c ? c.name + "！" : sk.desc)}</small></button>`;
+      })
+      .join("")}</div>`;
+  }
+  function bindSkills() {
+    $("bt-act").querySelectorAll("[data-skill]").forEach((b) => (b.onclick = () => pickSkill(b.dataset.skill)));
+  }
+  function pickSkill(k) {
+    if (!B || B.settled || !skillsOn() || !SKILLS[k]) return;
+    if (B.skill === k) B.skill = null; // tap again: back to a plain attack
+    else if (st.mp >= SKILLS[k].mp) B.skill = k;
+    else return;
+    const row = $("bt-act").querySelector(".bt-skills");
+    if (row) {
+      row.outerHTML = skillRow();
+      bindSkills();
+    }
+    paintBattle();
+  }
   /* Companion hint: removes one wrong option. If only one option is left, the question becomes assisted practice. */
   function companionHint() {
     const q = B.q,
@@ -579,8 +678,18 @@ const Battle = (() => {
     else graded = Learn.grade(q, ok, "battle");
     // ability log: one event; timeout apart from a wrong answer; a hint that left one option is assisted
     if (typeof Ability !== "undefined") Ability.log(q, { result: kind === "timeout" ? "timeout" : ok ? "correct" : "wrong", assisted: !!q.assisted, ms: spent, ctx: q.ctx || "battle", via: "battle" });
+    // the picked skill goes off only on an independent right answer; then and only then its MP is spent
+    B.cast = null;
+    if (ok && !q.assisted && B.skill && skillsOn() && st.mp >= SKILLS[B.skill].mp) {
+      const k = B.skill;
+      st.mp -= SKILLS[k].mp;
+      B.cast = { skill: k, combo: comboFor(k) };
+    }
     if (ok) heroHits();
     else foeHits(kind === "timeout");
+    // the chain: the next combo looks at this cast; a wrong / timed-out / assisted / plain answer breaks it
+    B.lastSkill = B.cast ? B.cast.skill : null;
+    B.skill = null;
     paintBattle();
     const a = q.answer || {};
     if (ok) {
@@ -736,16 +845,26 @@ const Battle = (() => {
       B.foeShield = false;
       pop("foe", `${(B.look.shield || {}).icon || "🛡️"} 破盾！`, "crit");
       log(`答對了，${(B.look.shield || {}).name || "護盾"}被破除！`);
+      if (B.cast) castEffects(B.cast, 0);
     } else {
-      let dmg = s.atk * 2 * (0.9 + rnd() * 0.2) * (B.power ? 1.5 : 1);
+      const c = B.cast,
+        sk = c && SKILLS[c.skill];
+      let dmg = s.atk * 2 * (0.9 + rnd() * 0.2) * (B.power ? 1.5 : 1) * (sk ? sk.mult : 1) * (c && c.combo ? c.combo.mult : 1) * (B.armor ? ARMOR_MULT : 1);
       if (B.comp && B.comp.bond >= 3) dmg += 4;
       dmg = Math.max(1, Math.round(dmg));
-      B.hp = Math.max(0, B.hp - dmg);
+      if (B.armor) B.armor--;
+      B.hp = Math.max(0, B.hp - dmg); // one settlement, whatever the animation shows
       shake("foe");
-      pop("foe", (B.power ? "強化 " : "") + dmg, B.power ? "crit" : "");
+      if (c && c.combo) {
+        // a combo shows two visual hits that add up to the one damage number
+        const a = Math.ceil(dmg / 2);
+        pop("foe", `${c.combo.name} ${a}`, "crit");
+        setTimeout(() => B && pop("foe", "+" + (dmg - a), "crit"), 380);
+      } else pop("foe", (sk ? sk.icon + " " : "") + (B.power ? "強化 " : "") + dmg, B.power || sk ? "crit" : "");
       SND.play("hit");
-      log(`${B.intent === "charge" ? "擋下衝刺，並且" : ""}命中！造成 ${dmg} 點傷害${B.comp && B.comp.bond >= 3 ? `（${B.comp.name}追擊 +4）` : ""}。`);
+      log(`${B.intent === "charge" ? "擋下衝刺，並且" : ""}${c && c.combo ? c.combo.name + "！" : sk ? sk.name + "命中！" : "命中！"}造成 ${dmg} 點傷害${B.comp && B.comp.bond >= 3 ? `（${B.comp.name}追擊 +4）` : ""}。`);
       B.power = false;
+      if (c) castEffects(c, dmg);
     }
     B.intent = "";
     if (B.combo % 3 === 0) {
@@ -762,6 +881,21 @@ const Battle = (() => {
       }
     }
   }
+  /* What a cast leaves behind (after the one damage settlement): fire marks 破甲, ward (or 守勢強攻) shields. */
+  function castEffects(c, dmg) {
+    const sk = SKILLS[c.skill];
+    vfx(c.combo ? c.combo.fx : sk.fx, c.skill === "ward" ? "me" : "foe");
+    if (c.skill === "fire") {
+      B.armor = ARMOR_TURNS;
+      pop("foe", "破甲", "crit");
+    }
+    if (c.skill === "ward" || (c.combo && c.combo.keepGuard)) {
+      B.guard = 1;
+      B.wardSkill = true;
+      pop("me", "💠", "heal");
+    }
+    if (c.skill === "ward" && !dmg) log(`💠 護盾展開：擋下下一次攻擊。`);
+  }
   function foeHits(timeout) {
     const s = stats();
     B.combo = 0;
@@ -776,6 +910,7 @@ const Battle = (() => {
     dmg = Math.max(1, Math.round(dmg));
     if (B.guard) {
       B.guard = 0;
+      B.wardSkill = false;
       pop("me", "擋下", "heal");
       log(`${timeout ? "時間到。" : ""}${B.look.name} 的攻擊被護盾擋下了。`);
     } else {
@@ -908,6 +1043,18 @@ const Battle = (() => {
     },
     settleForTest: (k) => settle(k),
     cardLimit,
+    /* A-BATTLE-COMBO-01 */
+    SKILLS, COMBOS,
+    get skills() {
+      return B && { skill: B.skill, lastSkill: B.lastSkill, armor: B.armor, guard: B.guard, wardSkill: B.wardSkill, cast: B.cast, mp: st.mp, on: skillsOn() };
+    },
+    pickSkill: (k) => pickSkill(k),
+    /* the coordinator's effect sheets (C-BATTLE-ANIMATION-01) plug in here: kind = wind | fire | ward | combo-fw | combo-wf */
+    registerVfx(kind, sheet) {
+      if (!VFX_MS[kind] || !sheet || !sheet.src || !Array.isArray(sheet.frames)) return false;
+      sheets[kind] = { src: String(sheet.src), frames: sheet.frames.map((f) => ({ x: +f.x || 0, y: +f.y || 0, w: +f.w || 0, h: +f.h || 0 })), ms: +sheet.ms || VFX_MS[kind] };
+      return true;
+    },
     /* tests only: keep a fight alive long enough to check every rule, or end it quickly */
     setFoeHp(n) {
       if (B) B.hp = B.maxHp = Math.max(1, n);
