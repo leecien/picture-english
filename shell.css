@@ -2233,7 +2233,7 @@ body.vocab-open .audio-session{z-index:10070}
 .rl-who { font-size: 13px; line-height: 1.2; }
 .rl-who small { display: block; color: #5d6455; font-size: 11px; }
 .rl-road { position: relative; height: 30px; border-radius: 15px; background: repeating-linear-gradient(90deg, #e8eedd 0 18px, #dfe8d2 18px 36px); }
-.rl-runner { position: absolute; top: 2px; left: -14px; font-style: normal; font-size: 22px; transition: left 0.45s ease-out; }
+.rl-runner { position: absolute; top: 2px; left: 0; font-style: normal; font-size: 22px; transition: left 0.45s ease-out; }
 .rl-runner.dash { animation: rl-dash 0.45s ease-out; }
 @keyframes rl-dash { 50% { transform: translateY(-6px) scale(1.15); } }
 .rl-station { margin: 0; font-weight: 700; font-size: 15px; }

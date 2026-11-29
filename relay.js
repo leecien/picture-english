@@ -137,9 +137,10 @@ const Relay = (() => {
   }
   const status = (t) => q("rl-status") && (q("rl-status").textContent = t || "");
   function moveRunners(dash) {
-    const pct = (n) => Math.min(100, (n / R.total) * 100) + "%";
-    q("rl-me").style.left = `calc(${pct(R.me)} - 14px)`;
-    q("rl-bot").style.left = `calc(${pct(R.bot)} - 14px)`;
+    // inside the road: 0 at the start line, the full width minus the runner at the finish
+    const at = (n) => `calc((100% - 28px) * ${Math.min(1, n / R.total).toFixed(4)})`;
+    q("rl-me").style.left = at(R.me);
+    q("rl-bot").style.left = at(R.bot);
     if (dash && !lowMotion()) {
       q("rl-me").classList.remove("dash");
       void q("rl-me").offsetWidth;
@@ -330,7 +331,7 @@ const Relay = (() => {
     c.done = true;
     stopClock();
     record(c.w, c.kind === "spell" ? "3s" : c.st, ok, how, kind); // spelling is its own first answer, apart from matching
-    el.querySelectorAll("#rl-body [data-o]").forEach((b) => (b.disabled = true));
+    el.querySelectorAll("#rl-body [data-o], #rl-body .rl-hint").forEach((b) => (b.disabled = true));
     R.bot += 0.85; // the pacer moves on every question at the same speed, whatever happens
     if (ok) {
       if (btn) btn.classList.add("right");
