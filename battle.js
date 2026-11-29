@@ -300,6 +300,7 @@ const Battle = (() => {
       quota: ctx.quota ? { ...ctx.quota, asked: 0, first: 0 } : null,
     };
     PREF();
+    if (typeof Bilingual !== "undefined") Bilingual.battleStart();
     World.paused = true;
     World.clearKeys();
     const el = $("battle");
@@ -359,7 +360,13 @@ const Battle = (() => {
     }
     if (B.quota) B.phase = `${B.quota.label}（第 ${B.quota.asked + 1}/${B.quota.n} 題，首次答對 ${B.quota.first}/${B.quota.need}）`;
     B.intent = nextIntent();
-    let made = B.ctx.make(B);
+    // A-BILINGUAL-REVIEW-01: a due retest of an earlier missed word (another battle, some questions on) comes first
+    let made = null;
+    if (typeof Bilingual !== "undefined" && !B.quota && !B.chase && B.ctx.region !== "kk") {
+      Bilingual.tick();
+      made = Bilingual.retestQuestion();
+    }
+    if (!made) made = B.ctx.make(B);
     // A-BATTLE-NOREPEAT-02: every sentence of this situation has been shown lately → say so, switch to a word
     // question instead of repeating an old line (the history is not cleared quietly)
     if (made && made.exhausted) {
@@ -685,6 +692,8 @@ const Battle = (() => {
       st.mp -= SKILLS[k].mp;
       B.cast = { skill: k, combo: comboFor(k) };
     }
+    // a first answer wrong on a meaning / word / sentence question: an optional bilingual card after the battle
+    if (!ok && kind !== "timeout" && typeof Bilingual !== "undefined" && B.ctx.region !== "kk") Bilingual.noteMiss(q, B.ctx.region || "battle");
     if (ok) heroHits();
     else foeHits(kind === "timeout");
     // the chain: the next combo looks at this cast; a wrong / timed-out / assisted / plain answer breaks it
@@ -977,6 +986,27 @@ const Battle = (() => {
       end("win", drops);
     };
     $("bt-claim").focus({ preventScroll: true });
+    cardsButton();
+  }
+  /* A-BILINGUAL-REVIEW-01: after the fight, an optional button for the missed words' cards (skipping is fine) */
+  function cardsButton() {
+    if (typeof Bilingual === "undefined" || !Bilingual.pending()) return;
+    const box = $("bt-act").querySelector(".bt-end");
+    if (!box) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.id = "bt-bilingual";
+    b.className = "qz-say";
+    b.textContent = `🧩 錯詞小卡（${Bilingual.pending()} 張，可略過）`;
+    b.onclick = () => {
+      b.disabled = true;
+      Bilingual.open(() => {
+        b.remove();
+        const f = box.querySelector("button");
+        if (f) f.focus({ preventScroll: true });
+      });
+    };
+    box.insertBefore(b, box.querySelector("button"));
   }
   function defeat() {
     stopClock();
@@ -985,6 +1015,7 @@ const Battle = (() => {
     log("你倒下了……");
     $("bt-act").innerHTML = `<div class="bt-end"><h3>💫 倒下了</h3><p>會在這張地圖的入口醒來，HP、MP 恢復一半。卡片和學習紀錄都不受影響。</p><button id="bt-wake" class="qz-next">在入口醒來</button></div>`;
     $("bt-wake").onclick = () => end("down");
+    cardsButton();
   }
   function end(result, drops) {
     const b = B;

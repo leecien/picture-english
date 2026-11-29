@@ -2270,3 +2270,30 @@ body.vocab-open .audio-session{z-index:10070}
   .rl-runner { transition: none; }
   .rl-runner.dash { animation: none; }
 }
+
+/* A-BILINGUAL-REVIEW-01 錯詞小卡 (light paper in both schemes; the key word: colour + underline, never colour alone) */
+.bl[hidden] { display: none !important; }
+.bl { position: fixed; inset: 0; z-index: 10040; overflow-y: auto; background: #1b2216cc; padding: max(12px, env(safe-area-inset-top)) 12px 20px; color-scheme: light; }
+.bl-inner { max-width: 600px; margin: 6vh auto 0; background: #fffdf7; color: #263625; border-radius: 18px; padding: 14px; display: grid; gap: 8px; font: 17px/1.6 system-ui, sans-serif; }
+.bl-head { display: flex; align-items: center; gap: 8px; }
+.bl-head h2 { flex: 1; margin: 0; font-size: 19px; }
+.bl button { font: inherit; min-height: 48px; padding: 8px 12px; border: 1px solid #bcc9b4; border-radius: 13px; background: #e7efdc; color: #263625; cursor: pointer; }
+.bl button:disabled { color: #5d6455; background: #f2f2ea; }
+.bl button.right { background: #ddf4e8; border-color: #3b805d; color: #153f2b; }
+.bl button.wrong { background: #fde8e7; border-color: #b96c71; color: #732423; }
+.bl .bl-go { background: #436031; color: #fff; border-color: #436031; font-weight: 700; }
+.bl-step { margin: 0; font-weight: 700; color: #4d5a44; font-size: 14px; }
+.bl-mixed { margin: 0; font-size: 22px; }
+.bl .bl-word { min-height: 40px; padding: 0 8px; font-weight: 700; color: #7a3d00; background: #fff0bb; border: 0; border-bottom: 3px solid #b06b00; border-radius: 6px; }
+.bl-mean { margin: 0; }
+.bl-zh { margin: 0; color: #3d4a3a; }
+.bl-en { margin: 0; font-size: 22px; }
+.bl-key { background: #fff0bb !important; color: #513800 !important; text-decoration: underline 3px #b06b00; font-weight: 700; border-radius: 4px; padding: 0 2px; }
+.bl-note { margin: 0; padding: 6px 10px; border-left: 4px solid #d8b45a; background: #fff7e2; color: #3d2f0a; font-size: 15px; }
+.bl-small, .bl-fb small { display: block; color: #4d5a44; font-size: 13.5px; }
+.bl-gap { border-bottom: 3px solid #436031; padding: 0 6px; }
+.bl-opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.bl-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.bl-hint { justify-self: start; font-size: 14px !important; }
+.bl-fb .good { color: #1f5a37; }
+.bl-fb .bad { color: #8a2a2a; }

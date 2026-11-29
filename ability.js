@@ -116,7 +116,7 @@ const Ability = (() => {
         ...(how.revealed ? { revealed: true } : {}),
         ...(how.sr ? { sr: how.sr } : {}),
         ...(typeof how.ms === "number" ? { ms: Math.round(how.ms) } : {}),
-        ...(how.links ? { links: how.links } : {}),
+        ...(how.links || q.links ? { links: how.links || q.links } : {}),
         text: textOf(q).slice(0, 140),
       };
     ST.events.push(ev);

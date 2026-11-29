@@ -423,6 +423,18 @@ const Relay = (() => {
       <p class="rl-small">「獨立答對」＝這個字每一站的第一次作答都對、沒有用提示。重試、提示和速度都不算熟練；過幾天換句子再測才算數。電腦訓練對手只是固定配速。</p>
       ${newBadge ? '<p class="rl-badge">🎖️ 得到「機場接力」徽章</p>' : '<p class="rl-small">這一輪的徽章已經拿過了。</p>'}
       <div class="rl-row"><button type="button" class="rl-go" id="rl-again">再跑一次</button><button type="button" id="rl-done">回到遊戲</button></div></div>`;
+    // missed words (a wrong first answer, not a hint or timeout) can get the bilingual cards
+    if (typeof Bilingual !== "undefined") {
+      words.filter((w) => firsts(w).includes("wrong")).forEach((w) => Bilingual.noteWord(w, "relay:" + r.id));
+      if (Bilingual.pending()) {
+        const bb = document.createElement("button");
+        bb.type = "button";
+        bb.id = "rl-bilingual";
+        bb.textContent = `🧩 錯詞小卡（${Bilingual.pending()} 張，可略過）`;
+        bb.onclick = () => { bb.disabled = true; Bilingual.open(() => bb.remove()); };
+        q("rl-body").querySelector(".rl-end .rl-row").prepend(bb);
+      }
+    }
     q("rl-again").onclick = () => { const o = R.onClose; R = null; open({ round: r.id, onClose: o }); };
     q("rl-done").onclick = close;
     R.result = { met: words.length, independent: indep.slice(), again: again.slice(), newBadge };

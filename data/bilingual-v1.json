@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "note": "A-BILINGUAL-REVIEW-01 錯詞雙語支援卡。en/zh 與 retest 句全部來自已審核資料（vocab-reviewed 例句、scenes 情境句）或協調人在 task.md revision 13 給的範例；mixed（中英夾雜句）是把該句已審核的中文譯文裡的目標詞換成英文、逐句人工檢查語序，標 reviewStatus: internal-draft，待協調人／外部審核。這些卡是記憶支援，不是最終英文。",
+  "entries": [
+    {
+      "id": "schedule-n", "w": "schedule", "pos": "noun", "zh": "行程（表）", "topic": "meeting",
+      "mixed": "今天的 schedule 排得很滿。", "zhFull": "我今天的行程排得很滿。",
+      "en": "My schedule is full today.", "src": "task.md revision 13（協調人範例）",
+      "note": "名詞：一個人的行程通常說 my schedule（單數）；行程很滿是 a busy / full schedule，不說 many schedules。",
+      "gapOptions": ["schedule", "menu", "gate"],
+      "retest": { "en": "What's your schedule for tomorrow?", "zh": "你明天的行程是什麼？", "src": "vocab:schedule", "options": ["schedule", "menu", "passport"] },
+      "reviewStatus": { "en": "coordinator-example", "mixed": "coordinator-example", "retest": "reviewed" }
+    },
+    {
+      "id": "schedule-v", "w": "schedule", "pos": "verb", "zh": "安排（時間）", "topic": "meeting",
+      "mixed": "我想 schedule 一場明天下午的會議。", "zhFull": "我想安排一場明天下午的會議。",
+      "en": "I'd like to schedule a meeting for tomorrow afternoon.", "src": "task.md revision 13（協調人範例）",
+      "note": "動詞：schedule a meeting＝安排一場會議。和名詞「行程表」是不同的用法。",
+      "gapOptions": ["schedule", "bill", "menu"],
+      "retest": { "en": "Let's schedule another meeting.", "zh": "我們再約一次會議吧。", "src": "scene:work/meeting", "options": ["schedule", "bill", "menu"] },
+      "reviewStatus": { "en": "coordinator-example", "mixed": "coordinator-example", "retest": "reviewed" }
+    },
+    {
+      "id": "menu", "w": "menu", "pos": "noun", "zh": "菜單", "topic": "food",
+      "mixed": "可以給我看 menu 嗎？", "zhFull": "可以給我看菜單嗎？",
+      "en": "Can I see the menu, please?", "src": "vocab:menu",
+      "gapOptions": ["menu", "bill", "gate"],
+      "retest": { "en": "Could I see the drink menu?", "zh": "可以看一下飲料單嗎？", "src": "scene:dining/bar", "options": ["menu", "bill", "gate"] },
+      "reviewStatus": { "en": "reviewed", "mixed": "internal-draft", "retest": "reviewed" }
+    },
+    {
+      "id": "bill", "w": "bill", "pos": "noun", "zh": "帳單", "topic": "food",
+      "mixed": "可以給我們 bill 嗎？", "zhFull": "可以給我們帳單嗎？",
+      "en": "Could we have the bill, please?", "src": "vocab:bill",
+      "gapOptions": ["bill", "menu", "passport"],
+      "retest": { "en": "I think there's a mistake on the bill.", "zh": "帳單好像有錯。", "src": "scene:dining/bill", "options": ["bill", "menu", "passport"] },
+      "reviewStatus": { "en": "reviewed", "mixed": "internal-draft", "retest": "reviewed" }
+    },
+    {
+      "id": "passport", "w": "passport", "pos": "noun", "zh": "護照", "topic": "travel",
+      "mixed": "請出示您的 passport。", "zhFull": "請出示您的護照。",
+      "en": "May I see your passport, please?", "src": "vocab:passport",
+      "gapOptions": ["passport", "bill", "schedule"],
+      "retest": { "en": "Here is my passport.", "zh": "這是我的護照。", "src": "scene:travel/airport", "options": ["passport", "bill", "schedule"] },
+      "reviewStatus": { "en": "reviewed", "mixed": "internal-draft", "retest": "reviewed" }
+    },
+    {
+      "id": "gate", "w": "gate", "pos": "noun", "zh": "登機門", "topic": "travel",
+      "mixed": "我們的班機在 12 號 gate 登機。", "zhFull": "我們的班機在 12 號登機門登機。",
+      "en": "Our flight boards at Gate 12.", "src": "vocab:gate",
+      "gapOptions": ["gate", "menu", "bill"],
+      "retest": { "en": "Which gate should I go to?", "zh": "我應該去哪個登機門？", "src": "scene:travel/airport", "options": ["gate", "menu", "bill"] },
+      "reviewStatus": { "en": "reviewed", "mixed": "internal-draft", "retest": "reviewed" }
+    }
+  ]
+}
