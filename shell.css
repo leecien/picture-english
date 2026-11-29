@@ -2193,3 +2193,80 @@ body.vocab-open .audio-session{z-index:10070}
 @media (prefers-reduced-motion: reduce) {
   .bt-fx { display: none; }
 }
+
+/* A-VOCAB-QUICKPLAY-01 單字接力 (light paper in both schemes, explicit colours; one-hand sized buttons) */
+.relay[hidden] { display: none !important; }
+.relay {
+  position: fixed;
+  inset: 0;
+  z-index: 10030;
+  overflow-y: auto;
+  background: #f5f6ec;
+  color: #263625;
+  color-scheme: light;
+  font: 17px/1.55 system-ui, sans-serif;
+  padding: max(10px, env(safe-area-inset-top)) 12px max(20px, env(safe-area-inset-bottom));
+}
+.rl-inner { max-width: 640px; margin: auto; display: grid; gap: 10px; }
+.rl-head { display: flex; align-items: center; gap: 8px; }
+.rl-head h2 { flex: 1; margin: 0; font-size: 20px; }
+.relay button {
+  font: inherit;
+  min-height: 48px;
+  min-width: 48px;
+  padding: 8px 12px;
+  border: 1px solid #bcc9b4;
+  border-radius: 13px;
+  background: #e7efdc;
+  color: #263625;
+  cursor: pointer;
+}
+.relay button:disabled { color: #5d6455; background: #f2f2ea; cursor: default; }
+.relay button.right { background: #ddf4e8; border-color: #3b805d; color: #153f2b; }
+.relay button.wrong { background: #fde8e7; border-color: #b96c71; color: #732423; }
+.relay button.on { outline: 3px solid #3479ef; }
+.relay .rl-go { background: #436031; color: #fff; border-color: #436031; font-weight: 700; }
+.rl-opt { display: flex; align-items: center; gap: 6px; min-height: 48px; }
+.rl-opt input { width: 20px; height: 20px; }
+.rl-track { background: #fffdf7; border: 1px solid #bcc9b4; border-radius: 16px; padding: 8px 10px; display: grid; gap: 6px; }
+.rl-lane { display: grid; grid-template-columns: 7.5em 1fr; align-items: center; gap: 6px; }
+.rl-who { font-size: 13px; line-height: 1.2; }
+.rl-who small { display: block; color: #5d6455; font-size: 11px; }
+.rl-road { position: relative; height: 30px; border-radius: 15px; background: repeating-linear-gradient(90deg, #e8eedd 0 18px, #dfe8d2 18px 36px); }
+.rl-runner { position: absolute; top: 2px; left: -14px; font-style: normal; font-size: 22px; transition: left 0.45s ease-out; }
+.rl-runner.dash { animation: rl-dash 0.45s ease-out; }
+@keyframes rl-dash { 50% { transform: translateY(-6px) scale(1.15); } }
+.rl-station { margin: 0; font-weight: 700; font-size: 15px; }
+.rl-clock { height: 8px; border-radius: 4px; background: #e6e6d8; position: relative; }
+.rl-clock i { position: absolute; inset: 0 auto 0 0; background: #6aa84f; border-radius: 4px; }
+.rl-clock span { position: absolute; right: 0; top: -20px; font-size: 13px; }
+.rl-body { display: grid; gap: 10px; }
+.rl-cards { display: grid; gap: 8px; }
+.rl-card { background: #fffdf7; border: 1px solid #bcc9b4; border-radius: 14px; padding: 10px; display: grid; gap: 2px; }
+.rl-card > b { font-size: 22px; }
+.rl-line { margin: 4px 0 0; font-size: 18px; }
+.rl-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.rl-ask { margin: 0; font-weight: 700; font-size: 18px; }
+.rl-need { margin: 0; color: #4d5a44; }
+.rl-sent { margin: 0; font-size: 21px; }
+.rl-gap { border-bottom: 3px solid #436031; padding: 0 6px; }
+.rl-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rl-opts button { font-size: 19px; }
+.rl-match { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; }
+.rl-col { display: grid; gap: 6px; align-content: start; }
+.rl-col small { display: block; font-size: 12px; color: #4d5a44; }
+.rl-tiles { display: flex; gap: 8px; flex-wrap: wrap; }
+.rl-tiles button { font-size: 22px; min-width: 52px; }
+.rl-built { font-size: 26px; letter-spacing: 2px; margin: 0; }
+.rl-fb .good { color: #1f5a37; }
+.rl-fb small, .rl-small { display: block; color: #4d5a44; font-size: 13.5px; }
+.rl-support { background: #fff7e2; border: 2px solid #d8b45a; border-radius: 14px; padding: 10px; display: grid; gap: 4px; color: #3d2f0a; }
+.rl-key { font-weight: 700; text-decoration: underline 2px; font-size: 20px; }
+.rl-status { margin: 0; min-height: 22px; font-size: 14px; color: #4d5a44; }
+.rl-end { background: #fffdf7; border: 1px solid #bcc9b4; border-radius: 16px; padding: 14px; display: grid; gap: 6px; }
+.rl-badge { font-weight: 700; color: #6b4e00; }
+.rl-hint { justify-self: start; font-size: 14px !important; }
+@media (prefers-reduced-motion: reduce) {
+  .rl-runner { transition: none; }
+  .rl-runner.dash { animation: none; }
+}

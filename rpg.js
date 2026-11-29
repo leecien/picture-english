@@ -561,6 +561,7 @@ const RPG = (() => {
       <button data-m="bag">🎒<b>背包</b><small>道具與素材</small></button>
       <button data-m="life">🛒<b>生活情境學英語</b><small>餐廳、超市、機場…從句子認識單字</small></button>
       <button data-m="practice">📚<b>練習與成就</b><small>單字、句子、分級</small></button>
+      <button data-m="relay">🏃<b>單字接力</b><small>機場 6 個字：聽音、補句、配對，3–5 分鐘</small></button>
       <button data-m="vocab">📖<b>單字學習</b><small>${typeof Vocab !== "undefined" ? Vocab.count : 80} / 3000 可玩單字</small></button>
       <button data-m="book">🃏<b>卡冊</b><small>收集的單字卡</small></button>
       <button data-m="log">📈<b>學習紀錄</b><small>每天學了什麼</small></button>
@@ -583,6 +584,12 @@ const RPG = (() => {
             if (m === "bag") return bag();
             if (m === "buddy") return buddy();
             if (m === "ability") return abilityPanel();
+            if (m === "relay") {
+              closeSheet();
+              World.paused = true;
+              if (typeof Relay === "undefined") return status("單字接力尚未載入，請重新整理。");
+              return Relay.open({ onClose: () => (syncPause(), refresh()) });
+            }
             if (m === "life") {
               closeSheet();
               World.paused = true;
