@@ -399,8 +399,13 @@ async function browser() {
     assert.equal(r.rec, "ok");
   });
   await t("權限被拒 → permission-denied", async () => assert.equal((await listen("not-allowed")).error, "permission-denied"));
-  await t("沒說話 → no-speech（錄到聲音時）", async () => assert.equal((await listen("no-speech")).error, "no-speech"));
-  await t("網路／服務失敗 → recognition-failed", async () => assert.equal((await listen("network")).error, "recognition-failed"));
+  // 0.2.1（AUDIO-INCIDENT-01）：本輪錄音有聲音、辨識卻零文字，不再當成「沒說話」
+  await t("錄到聲音但辨識 no-speech → recognition-empty（錄音已保留，不計分）", async () => {
+    await page.evaluate(() => AudioPractice.resetRecordConflict());
+    assert.equal((await listen("no-speech")).error, "recognition-empty");
+    await page.evaluate(() => AudioPractice.resetRecordConflict());
+  });
+  await t("網路／服務失敗 → recognition-network（分開於沒說話）", async () => assert.equal((await listen("network")).error, "recognition-network"));
   await t("麥克風擷取失敗（沒有同時錄音）→ no-device", async () => {
     const r = await page.evaluate(async () => {
       window.__sr.mode = "audio-capture";
@@ -582,8 +587,8 @@ async function browser() {
   await t("跟讀錯誤狀態：沒聽到說話／服務失敗顯示原因，且寫明不算對錯", async () => {
     const btn = (name) => page.locator("#sh-actions button", { hasText: name });
     for (const [mode, re] of [
-      ["no-speech", /沒有聽到說話|沒有收到聲音/],
-      ["network", /語音辨識服務沒有回應/],
+      ["no-speech", /錄音已保留，但未辨識到文字|辨識器沒有收到語音|沒有收到聲音/],
+      ["network", /語音辨識服務連不上|語音辨識服務沒有回應/],
       ["not-allowed", /麥克風權限沒有開/],
     ]) {
       await page.selectOption("#item", "0");

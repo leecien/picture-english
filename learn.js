@@ -6,6 +6,7 @@
      review  items answered wrong, waiting to come back later in a different context
      asked   the last items shown, so questions do not repeat back to back */
 const Learn = (() => {
+  const BS_MAX = 300, BS_TTL = 24 * 3600e3; // battle sentence history (A-BATTLE-NOREPEAT-02)
   const COOLDOWN = 3 * 60 * 1000,
     REVIEW_MAX = 80,
     REVIEW_DAYS = 21,
@@ -30,10 +31,13 @@ const Learn = (() => {
     const review = (Array.isArray(o.review) ? o.review : []).filter((r) => r && r.key && r.t > now - REVIEW_DAYS * 864e5).slice(-REVIEW_MAX);
     const asked = (Array.isArray(o.asked) ? o.asked : []).filter((k) => typeof k === "string").slice(-ASKED_MAX);
     const sounds = o.sounds && typeof o.sounds === "object" && !Array.isArray(o.sounds) ? o.sounds : {};
-    return { v: 1, recent, review, asked, sounds };
+    // A-BATTLE-NOREPEAT-02: sentences shown in practice battles (any role), newest BS_MAX within BS_TTL
+    const bseen = (Array.isArray(o.bseen) ? o.bseen : []).filter((e) => e && typeof e.k === "string" && e.t > now - BS_TTL).slice(-BS_MAX);
+    return { v: 1, recent, review, asked, sounds, bseen };
   })();
   function store() {
     const now = Date.now();
+    ST.bseen = ST.bseen.filter((e) => e.t > now - BS_TTL).slice(-BS_MAX);
     for (const [k, t] of Object.entries(ST.recent)) if (t <= now - COOLDOWN) delete ST.recent[k];
     ST.review = ST.review.slice(-REVIEW_MAX);
     ST.asked = ST.asked.slice(-ASKED_MAX);
@@ -41,7 +45,34 @@ const Learn = (() => {
   }
   store();
   const keyOf = (recK, item) => recK + ":" + (item.w || item.en);
+  /* ---------- A-BATTLE-NOREPEAT-02: no sentence again across monsters ----------
+     Practice battles (ctx "battle" or "…:field") remember every sentence they showed: the other person's line, the
+     right answer and the wrong options. A remembered sentence is never the next answer, and options prefer unseen
+     lines. Compared after normalising case, spaces, quotes and punctuation, so the same line under another id or
+     with other punctuation is the same sentence. Kept in pm-learn-v1 (bseen): the newest 300 for 24 hours, so a
+     reload does not start every monster from the first line again. Story fights keep their fixed order. When a pool
+     has no unseen answer left, the question says so (exhausted) instead of repeating; nothing is cleared quietly. */
+  const normS = (t) => String(t || "").toLowerCase().replace(/[‘’ʼ`´]/g, "'").replace(/[“”«»]/g, '"').replace(/[^a-z0-9' ]+/g, " ").replace(/'/g, "").replace(/\s+/g, " ").trim();
+  const guarded = (ctx) => ctx === "battle" || /:field$/.test(ctx || "");
+  // answers / prompts shown: never the answer again within the window; a wrong option: not the answer for the
+  // next OPT_GAP questions (so a line is not offered as wrong and then right straight after)
+  const OPT_GAP = 8;
+  function bseenSet() {
+    const n = ST.bseen.reduce((m, e) => Math.max(m, e.n || 0), 0),
+      out = new Set();
+    for (const e of ST.bseen) if (e.r !== "option" || (e.n || 0) > n - OPT_GAP) out.add(e.k);
+    return out;
+  }
+  const anySeen = () => new Set(ST.bseen.map((e) => e.k));
+  function noteBattle(q) {
+    if (!q || !q.lines || !guarded(q.ctx)) return;
+    const now = Date.now(),
+      n = ST.bseen.reduce((m, e) => Math.max(m, e.n || 0), 0) + 1;
+    for (const [t, r] of q.lines) if (t) ST.bseen.push({ k: normS(t), t: now, r, n });
+    store();
+  }
   /* Prefer items not shown recently; fall back to the whole pool rather than run dry. */
+  const shownOpts = []; // option lines shown lately (this session), so wrong options rotate too
   function fresh(pool, recK) {
     const seen = new Set(ST.asked),
       f = pool.filter((x) => !seen.has(keyOf(recK, x)));
@@ -266,7 +297,7 @@ const Learn = (() => {
     mode = mode || pick(["pic", "pic", "listen", "zh"]);
     if (mode === "listen")
       return {
-        kind: "w", recK: "w", item: w,
+        kind: "w", recK: "w", item: w, qtype: "word:listen",
         prompt: `<p class="qz-ask">聽英文，選出對的圖</p>`,
         audio: { text: w.w, file: w.au, label: "再聽一次" }, autoplay: true,
         options: shuf(opts).map((x) => ({ html: `<span class="qz-e big">${pic(x)}</span>`, ok: x === w, label: x.w })),
@@ -274,13 +305,13 @@ const Learn = (() => {
       };
     if (mode === "zh")
       return {
-        kind: "w", recK: "w", item: w,
+        kind: "w", recK: "w", item: w, qtype: "word:zh",
         prompt: `<p class="qz-ask">「${esc(w.z)}」的英文是？</p>`,
         options: shuf(opts).map((x) => ({ html: `<b>${esc(x.w)}</b>`, ok: x === w })),
         answer: wordAns(w), after: true,
       };
     return {
-      kind: "w", recK: "w", item: w,
+      kind: "w", recK: "w", item: w, qtype: "word:pic2word",
       prompt: `<div class="qz-big">${pic(w)}</div><p class="qz-ask">這是哪個英文單字？</p>`,
       options: shuf(opts).map((x) => ({ html: `<b>${esc(x.w)}</b>`, ok: x === w })),
       answer: wordAns(w), after: true,
@@ -288,24 +319,33 @@ const Learn = (() => {
   }
   function sentQuestion(filter, ctx) {
     const base = SENT.filter((s) => lvOk(s) && (!filter || filter(s)));
-    const pool = base.length ? base : SENT.filter(lvOk);
+    let pool = base.length ? base : SENT.filter(lvOk);
+    const guard = guarded(ctx),
+      seenB = guard ? bseenSet() : null;
+    if (guard) {
+      pool = pool.filter((x) => !seenB.has(normS(x.en)));
+      if (!pool.length) return { exhausted: true, scope: "sentences", ctx };
+    }
     const due = dueItems("s", ctx, (r) => pool.some((s) => s.en === r.id)).map((r) => pool.find((s) => s.en === r.id));
     const it = due.length && Math.random() < 0.5 ? pick(due) : pick(fresh(pool, "s"));
     if (it.b && Math.random() < 0.6) {
       const html = esc(it.en).replace(new RegExp("\\b" + it.b + "\\b"), '<span class="qz-gap">＿＿＿</span>');
       return {
-        kind: "s", recK: "s", item: it,
+        kind: "s", recK: "s", item: it, qtype: "sent:blank",
         prompt: `<div class="qz-big small">${pic(it)}</div><p class="qz-sent">${html}</p><p class="qz-hint">${esc(it.zh)}</p>`,
         options: shuf(dedupe([it.b, ...it.o], (x) => x.toLowerCase())).map((o) => ({ html: `<b>${esc(o)}</b>`, ok: o === it.b })),
-        answer: { en: it.en, zh: it.zh, file: it.au }, after: true,
+        answer: { en: it.en, zh: it.zh, file: it.au }, after: true, ctx, lines: [[it.en, "answer"]],
       };
     }
-    const opts = dedupe([it, ...shuf(SENT.filter((x) => x !== it && lvOk(x)))], (x) => x.en).slice(0, 3);
+    const others = shuf(SENT.filter((x) => x !== it && lvOk(x) && normS(x.en) !== normS(it.en))),
+      shown = guard ? anySeen() : null,
+      opts = dedupe([it, ...(guard ? others.filter((x) => !shown.has(normS(x.en))) : []), ...others], (x) => normS(x.en)).slice(0, 3);
     return {
-      kind: "s", recK: "s", item: it,
+      kind: "s", recK: "s", item: it, qtype: "scene:zh", // Chinese → choose the English line
       prompt: `<p class="qz-ask">「${esc(it.zh)}」英文怎麼說？</p>`,
-      options: shuf(opts).map((x) => ({ html: esc(x.en), ok: x === it, wide: true })),
-      answer: { en: it.en, zh: it.zh, file: it.au }, after: true,
+      options: shuf(opts).map((x) => ({ html: esc(x.en), ok: x === it, wide: true, zh: x.zh, say: { text: x.en, file: x.au || "" } })),
+      answer: { en: it.en, zh: it.zh, file: it.au }, after: true, ctx,
+      lines: opts.map((x) => [x.en, x === it ? "answer" : "option"]),
     };
   }
 
@@ -328,31 +368,70 @@ const Learn = (() => {
     const items = sc.items,
       ctx = opt.ctx || `scene:${sceneId}`;
     let it;
+    // field practice (ctx "…:field") or opt.rotate: a line asked recently gives way to the least recently asked
+    // line of the same scene, so fights in a row do not repeat the same sentences (ordered stories keep their idx)
+    const rotate = opt.rotate != null ? opt.rotate : /:field$/.test(ctx);
+    const guard = guarded(ctx) && (idx == null || rotate),
+      seenB = guard ? bseenSet() : null,
+      unseen = (x) => !seenB.has(normS(x.en)) && !(x.q && seenB.has(normS(x.q)));
+    if (guard) {
+      // only lines not shown in a recent practice battle; among them the given line, else the least recently asked
+      const all = items.filter(unseen),
+        shownAny = anySeen(),
+        never = all.filter((x) => !shownAny.has(normS(x.en)) && !(x.q && shownAny.has(normS(x.q)))),
+        left = never.length ? never : all; // never shown in any role first
+      if (!left.length) return { exhausted: true, scope: sceneId, ctx };
+      const at = (x) => ST.asked.lastIndexOf(keyOf("s", x));
+      if (idx == null) idx = items.indexOf(pick(fresh(left, "s")));
+      else if (!unseen(items[idx % items.length]) || at(items[idx % items.length]) >= 0) idx = items.indexOf(left.slice().sort((a, b) => at(a) - at(b))[0]);
+    } else if (idx != null && rotate) {
+      const at = (x) => ST.asked.lastIndexOf(keyOf("s", x));
+      if (at(items[idx % items.length]) >= 0) idx = items.map((x, i) => [i, at(x)]).sort((a, b) => a[1] - b[1])[0][0];
+    }
     if (idx != null) it = items[idx % items.length];
     else {
       const due = dueItems("s", ctx, (r) => items.some((x) => x.en === r.id));
       it = due.length && Math.random() < 0.6 ? items.find((x) => x.en === pick(due).id) : pick(fresh(items, "s"));
     }
     const sameQ = (x) => it.q && x.q && x.q === it.q;
-    const wrong = shuf(items.filter((x) => x.en !== it.en && !sameQ(x))).slice(0, 2);
+    // wrong options: lines not shown as options lately first; a small scene borrows from its category's other scenes
+    const okWrong = (x) => x.en !== it.en && !sameQ(x) && x.zh !== it.zh && !(it.alt || []).some((a) => a.en === x.en);
+    const cat = SCN.find((c) => c.id === catId),
+      near = shuf(items.filter(okWrong)),
+      // borrowing only where the Chinese defines the one answer: a reply to a heard line could fit from another scene
+      far = opt.mode === "listen" && it.q ? [] : shuf(((cat && cat.scenes) || []).filter((o) => o !== sc).flatMap((o) => o.items).filter(okWrong)),
+      notShown = (x) => !shownOpts.includes(x.en);
+    const shownAny = guard ? anySeen() : null,
+      fresher = (x) => !guard || (!shownAny.has(normS(x.en)) && normS(x.en) !== normS(it.en)),
+      wrong = dedupe([...near.filter((x) => notShown(x) && fresher(x)), ...far.filter((x) => notShown(x) && fresher(x)), ...near.filter(fresher), ...far.filter(fresher), ...near, ...far], (x) => normS(x.en)).filter((x) => normS(x.en) !== normS(it.en)).slice(0, 2);
+    shownOpts.push(it.en, ...wrong.map((x) => x.en));
+    if (shownOpts.length > 30) shownOpts.splice(0, shownOpts.length - 30);
     const item = { en: it.en, zh: it.zh, q: it.q || "" };
     const listen = opt.mode === "listen" && it.q;
     return {
-      kind: "s", recK: "s", item,
+      kind: "s", recK: "s", item, cat: catId, scene: sceneId, qtype: listen ? "scene:listen" : "scene:zh",
       prompt: listen
         ? `<p class="qz-their">🗣️ ${sayHTML(it.q)}</p><p class="qz-ask">你要怎麼回答？</p><details class="qz-cue"><summary>中文提示</summary>${esc(it.zh)}</details>`
         : (it.q ? `<p class="qz-their">🗣️ ${sayHTML(it.q)}</p>` : "") + `<p class="qz-ask">${it.q ? "你想回答" : "你想說"}：「${esc(it.zh)}」</p>`,
       audio: it.q ? { text: it.q, label: "再聽對方說" } : null,
       autoplay: !!it.q,
-      options: shuf(dedupe([it, ...wrong], (x) => x.en)).map((x) => ({ html: esc(x.en), ok: x.en === it.en, wide: true })),
+      options: shuf(dedupe([it, ...wrong], (x) => x.en)).map((x) => ({ html: esc(x.en), ok: x.en === it.en, wide: true, zh: x.zh })),
       answer: { en: it.en, zh: it.zh },
       after: true,
       ctx,
+      lines: [[it.q, "prompt"], [it.en, "answer"], ...wrong.map((x) => [x.en, "option"])],
     };
   }
 
   /* ---------- grading ---------- */
   function grade(q, ok, src) {
+    // Supplement words (novice.js, KK pending review) are practised but never written to the card book or XP.
+    if ((q.item && q.item.sup) || q.recK === "g") {
+      tally.n++;
+      if (ok) tally.ok++;
+      tally.items.push({ en: q.item.w, ok, sym: q.sym });
+      return { fresh: false };
+    }
     const key = keyOf(q.recK, q.item),
       now = Date.now(),
       isFresh = !(ST.recent[key] > now - COOLDOWN),
@@ -448,6 +527,17 @@ const Learn = (() => {
       if (kk && !b.querySelector(".qz-kk")) b.insertAdjacentHTML("beforeend", `<small class="qz-kk">${esc(kk)}</small>`);
     });
   }
+  /* After answering, each sentence option gets its own whole-line Chinese (the material's context translation),
+     folded behind 「看中文」. Never before answering: the Chinese would point at the right option. */
+  function revealZh(q, bs) {
+    bs.forEach((b, i) => {
+      const o = q.options[i],
+        box = b.parentElement;
+      if (!o || !o.zh || !box || box.querySelector(".zh-btn")) return;
+      // a span (role=button), so ".qz-o button" still finds only the answer buttons
+      box.insertAdjacentHTML("beforeend", `<span class="qz-zhbox"><span class="zh-btn" role="button" tabindex="0" aria-expanded="false">看中文</span><span class="zh-line" hidden>${esc(o.zh)}</span></span>`);
+    });
+  }
   /* The revealed answer: tap the line to hear it again, tap a word for its KK. */
   const answerHTML = (a) => (a.en ? `<span class="qz-ans">${sayHTML(a.en, a.file || "")}</span>` : "");
   function play(a) {
@@ -467,6 +557,8 @@ const Learn = (() => {
       if (q.autoplay) setTimeout(() => play(q.audio), 250);
       const bs = [...el.querySelectorAll(".qz-o button")];
       let tries = 0;
+      const t0 = Date.now();
+      if (typeof Ability !== "undefined") Ability.begin();
       bs.forEach(
         (b) =>
           (b.onclick = () => {
@@ -504,9 +596,12 @@ const Learn = (() => {
               if (q.options[i].ok) x.classList.add("right");
             });
             revealKK(q, bs);
+            revealZh(q, bs);
             if (!ok) b.classList.add("wrong");
             SND.play(ok ? "correct" : "wrong");
             const g = q.reveal === "right-only" && tries ? { fresh: true } : grade(q, ok, opt.src);
+            // ability log: the first answer decides (a later right answer after a miss is a retry, not independent)
+            if (typeof Ability !== "undefined") Ability.log(q, { result: tries ? "wrong" : ok ? "correct" : "wrong", retries: tries, final: ok ? "correct" : "wrong", ms: Date.now() - t0, ctx: q.ctx || opt.src || "quest" });
             const a = q.answer || {};
             el.querySelector(".qz-f").innerHTML = `<b class="${ok ? "good" : "bad"}">${ok ? (tries ? (q.reveal === "right-only" ? "✓ 這次對了（重試後答對，不算獨立答對）" : "答對了（第二次）") : "✓ 答對了！") : "正確答案"}</b> ${answerHTML(a)}${a.kk ? ` <span class="qz-kk">${esc(a.kk)}</span>` : ""} <span class="qz-zh">${esc(a.zh || "")}</span>${q.explain ? `<small>${esc(q.explain)}</small>` : ""}${ok && !g.fresh ? "<small>剛剛練過這題，這次不重複計分。</small>" : ""}`;
             if (q.after || !ok || q.kind === "kk") speak(a.en, a.file || "");
@@ -526,8 +621,16 @@ const Learn = (() => {
 
   return {
     parseKK, stressSpan, SOUNDS, UNITS, wordBy, pairWords, unitQuestion, stressQuestion, wordKK, phonicsQuestion,
-    soundDue, soundsDue, wordQuestion, sentQuestion, sceneQuestion, scene, contentId, setScenes,
-    grade, flush, ask, play, dueItems, optionsHTML, answerHTML, sayHTML, revealKK,
+    soundDue, soundsDue, wordQuestion, sentQuestion, sceneQuestion, scene, contentId, setScenes, noteBattle, normS,
+    /* how many lines of a scene were never shown in a recent practice battle (to pick the freshest scene) */
+    freshCount(catId, sceneId) {
+      const sc = scene(catId, sceneId);
+      if (!sc) return 0;
+      const shown = anySeen();
+      return sc.items.filter((x) => !shown.has(normS(x.en)) && !(x.q && shown.has(normS(x.q)))).length;
+    },
+    get battleSeen() { return ST.bseen.slice(); },
+    grade, flush, ask, play, dueItems, optionsHTML, answerHTML, sayHTML, revealKK, revealZh,
     /* A question shown outside Learn.ask (the timed battle) still counts as "recently asked". */
     track(q) {
       last = q;

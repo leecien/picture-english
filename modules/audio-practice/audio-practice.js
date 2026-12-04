@@ -22,7 +22,7 @@
   else root.AudioPractice = api;
 })(typeof window !== "undefined" ? window : globalThis, function (W) {
   "use strict";
-  const VERSION = "0.2.0";
+  const VERSION = "0.2.1"; // B-AUDIO-FIX-01：錄音清楚但辨識零文字（AUDIO-INCIDENT-01）
 
   /* ---------------- 錯誤分類：權限、沒聲音、辨識失敗分開，永遠不當成英文答錯 ---------------- */
   const ERR = {
@@ -32,7 +32,12 @@
     "device-busy": "麥克風正被其他 App 使用（通話、錄音、視訊），請先關閉再試。",
     "unsupported-recording": "這個瀏覽器不能錄音。建議使用最新版 Chrome、Edge 或 Safari。",
     "no-sound": "沒有收到聲音。請靠近手機再說一次，並確認沒有靜音、藍牙耳機沒有搶走麥克風。",
-    "no-speech": "沒有聽到說話。請在提示出現後開口，再試一次。",
+    "no-speech": "辨識器沒有收到語音，這次不計分。可能是還沒開口，也可能是辨識器沒拿到麥克風；可以再試一次，或改用「只錄音回放」。",
+    "recognition-empty": "錄音已保留，但未辨識到文字；可重播或重試，這次不計分。",
+    "recognition-empty-unmeasured": "錄音已保留（這台裝置量不到音量），但未辨識到文字；請回放確認，可重試，這次不計分。",
+    "recognition-no-final": "只收到暫時的辨識文字，沒有最後結果；這次不計分，可以再試一次。",
+    "recognition-network": "語音辨識服務連不上（網路或服務問題）。這不是你說錯；錄音若有保留仍可回放，可以再試一次，這次不計分。",
+    "recognition-aborted": "語音辨識被系統中斷（可能是其他程式或收音衝突）。這不是你說錯，可以再試一次，這次不計分。",
     "unsupported-recognition": "這個瀏覽器不支援語音辨識。仍可聽示範、錄音並回放自己的聲音。",
     "recognition-failed": "語音辨識服務沒有回應（可能是網路或服務問題）。這不是你說錯，請再試一次。",
     "recognition-language": "這個裝置的語音辨識不支援英文辨識設定。",
@@ -623,8 +628,8 @@
     "service-not-allowed": "env-blocked",
     "no-speech": "no-speech",
     "audio-capture": "no-device",
-    network: "recognition-failed",
-    aborted: "cancelled",
+    network: "recognition-network",
+    aborted: "recognition-aborted", // 只有使用者自己取消才算 cancelled（見 job.userCancel）
     "language-not-supported": "recognition-language",
     "bad-grammar": "recognition-failed",
   };
@@ -634,6 +639,34 @@
      → {ok:true, alts:[...], conf, source, recording?} 或 {ok:false, error, message, recording?}
      record=true 時同時錄音（Android Chrome 可能不允許兩者共用麥克風，失敗會分開回報）。
      必須由使用者點擊直接呼叫。 */
+  /* 診斷：每次 listen 一份，只留在本機記憶體，不上傳、不含錄音內容與辨識全文（只記字數）。 */
+  let lastDiag = null;
+  const diagNow = () => (W.performance && W.performance.now ? W.performance.now() : Date.now());
+  function newDiag(job, o, SRok) {
+    const d = { attempt: job.id, version: VERSION, t0: diagNow(), recognitionSupported: SRok, recordingSupported: !!(W.navigator && W.navigator.mediaDevices && W.navigator.mediaDevices.getUserMedia && W.MediaRecorder), mic: null, wantRecording: null, recordSkippedKnownConflict: null, playbackActiveAtStart: !!cur, events: [], rawError: null, finalError: null, finalChars: 0, partialChars: 0, recording: null };
+    if (W.navigator && W.navigator.permissions && W.navigator.permissions.query)
+      try { W.navigator.permissions.query({ name: "microphone" }).then((x) => (d.mic = x.state), () => (d.mic = "unknown")); } catch (e) { d.mic = "unknown"; }
+    return d;
+  }
+  const mark = (d, name) => d && d.events.length < 60 && d.events.push([name, Math.round(diagNow() - d.t0)]);
+  /* 給畫面顯示的一行摘要（不含辨識全文）。 */
+  function diagSummary(d) {
+    d = d || lastDiag;
+    if (!d) return "";
+    const ev = d.events.map(([n, t]) => n + "@" + t + "ms").join(" ");
+    const r = d.recording;
+    return [
+      "第 " + d.attempt + " 次",
+      "辨識" + (d.recognitionSupported ? "支援" : "不支援"),
+      "麥克風權限 " + (d.mic || "未知"),
+      "同時錄音 " + (d.wantRecording ? "是" : d.recordSkippedKnownConflict ? "否（已知衝突，只辨識）" : "否"),
+      "事件 " + (ev || "無"),
+      "錯誤 " + (d.finalError || "無") + (d.rawError ? "（瀏覽器：" + d.rawError + "）" : ""),
+      "辨識文字 " + d.finalChars + " 字" + (d.partialChars ? "（暫時 " + d.partialChars + " 字）" : ""),
+      "錄音 " + (r ? (r.ok ? "可回放" : "無（" + r.error + "）") + (r.ok ? (r.levelMeasured ? "，有聲音" : "，音量量不到") : "") : "未錄"),
+    ].join("｜");
+  }
+
   function listen(opts) {
     const o = opts || {};
     if (destroyed) return Promise.resolve(fail("destroyed"));
@@ -645,6 +678,10 @@
     // record: true 一定同時錄音；"auto" 在已知衝突的裝置上只辨識
     const skipRec = o.record === "auto" && recConflict;
     const wantRec = !!o.record && !skipRec;
+    const diag = (job.diag = newDiag(job, o, !!SRCtor()));
+    diag.wantRecording = wantRec;
+    diag.recordSkippedKnownConflict = skipRec;
+    lastDiag = diag;
     // 錄音與辨識同一個點擊啟動（iOS／聽寫都要求直接來自使用者操作）
     const recP = wantRec ? startRecording({ maxMs: (o.maxMs || 8000) + 2000, onLevel: o.onLevel }) : Promise.resolve(null);
     return new Promise((resolve) => {
@@ -660,6 +697,9 @@
         if (res.error === "cancelled") {
           if (wantRec && rec) { rec.discard = true; r = await stopRecording(); }
           res.recording = wantRec ? r || fail("busy", { cancelled: true }) : undefined;
+          diag.finalError = "cancelled";
+          mark(diag, "finish");
+          res.diag = diag;
           emit();
           resolve(res);
           return;
@@ -681,10 +721,32 @@
         }
         // 辨識沒有結果，但錄音也證明沒聲音 → 回報「沒收到聲音」，比「沒聽到說話」更準確
         if (!res.ok && res.error === "no-speech" && r && r.error === "no-sound") Object.assign(res, fail("no-sound"));
+        // AUDIO-INCIDENT-01：本輪錄音可回放而且有聲音，辨識卻零文字 → 不是「沒說話」。
+        // 錄音和辨識同時開時，部分裝置的辨識拿不到同一支麥克風，常回報 no-speech／aborted／逾時而不是 audio-capture。
+        // 記為疑似收音衝突（下一次 record:"auto" 只辨識，一次、可說明），保留本輪錄音，不計分。
+        const emptyCodes = ["no-speech", "recognition-aborted", "recognition-no-final"];
+        if (wantRec && !res.ok && emptyCodes.includes(res.error) && r && r.ok && !r.fromFile) {
+          const measuredSound = r.levelMeasured && !r.silent;
+          const keepPartial = res.partial;
+          Object.assign(res, fail(measuredSound ? "recognition-empty" : "recognition-empty-unmeasured", { detail: res.detail, rawError: res.error, heardSound: res.heardSound }));
+          if (keepPartial) res.partial = keepPartial;
+          res.recordingKept = true;
+          if (measuredSound) {
+            res.suspectedConflict = true;
+            markConflict();
+            res.retry = { mode: "listen-only", once: true, note: "下一次只辨識、不同時錄音；本次錄音仍可回放。" };
+          }
+        }
+        if (res.recording && res.recording.ok) res.recording.attempt = job.id; // 這份錄音屬於哪一輪
+        diag.finalError = res.ok ? null : res.error;
+        diag.finalChars = res.ok && res.alts && res.alts[0] ? String(res.alts[0]).length : 0;
+        diag.recording = res.recording ? { ok: !!res.recording.ok, error: res.recording.error || null, levelMeasured: res.recording.levelMeasured, silent: res.recording.silent, durationMs: res.recording.durationMs || null, playable: res.recording.playable } : null;
+        mark(diag, "finish");
+        res.diag = diag;
         emit();
         resolve(res);
       };
-      job.cancel = () => job.finish(fail("busy", { error: "cancelled", message: "已取消。" }));
+      job.cancel = () => ((job.userCancel = true), job.finish(fail("busy", { error: "cancelled", message: "已取消。" })));
       const SR = SRCtor();
       if (dict) return listenDictation(job, o); // artifact 檢視器：平台聽寫優先（瀏覽器辨識在框架內會被擋）
       // 不支援辨識但有錄音：照樣收音到使用者按「說完了」或逾時，讓使用者回放自己比對。
@@ -716,35 +778,59 @@
       let alts = null,
         conf = null,
         err = null,
-        gotSound = false;
-      r.onsoundstart = r.onspeechstart = () => (gotSound = true);
+        gotSound = false,
+        partial = "";
+      // 事件時間線（診斷用）；聲音／說話事件也代表辨識器真的拿到音訊
+      ["start", "audiostart", "soundstart", "speechstart", "speechend", "soundend", "audioend"].forEach((n) => {
+        r["on" + n] = () => {
+          mark(diag, n);
+          if (n === "soundstart" || n === "speechstart") gotSound = true;
+        };
+      });
       r.onresult = (e) => {
         const x = e.results[e.results.length - 1];
         if (!x) return;
+        if (job.done) return mark(diag, "late-result-ignored"); // 取消或結束後才到的結果不採用
         if (!x.isFinal) {
+          mark(diag, "result-interim");
+          partial = String((x[0] && x[0].transcript) || "");
+          diag.partialChars = partial.length;
           if (o.onPartial)
             try {
               o.onPartial(x[0].transcript);
             } catch (er) {}
           return;
         }
+        mark(diag, "result-final");
         alts = Array.from(x).map((a) => a.transcript);
         conf = x[0] && typeof x[0].confidence === "number" ? x[0].confidence : null;
       };
-      r.onnomatch = () => (err = err || "no-match");
-      r.onerror = (e) => (err = e && e.error);
-      r.onend = () => {
-        if (alts && alts.length) return job.finish({ ok: true, alts, conf, source: "browser" });
-        if (err === "no-match") return job.finish(fail("no-speech", { detail: "nomatch", heardSound: gotSound }));
+      r.onnomatch = () => (mark(diag, "nomatch"), (err = err || "no-match"));
+      r.onerror = (e) => {
+        err = e && e.error;
+        diag.rawError = err || "unknown";
+        mark(diag, "error:" + (err || "unknown"));
+      };
+      // 沒有最後結果時怎麼分類：只有暫時文字 ≠ 沒說話；網路、系統中斷各自分開
+      const noText = (detail) => {
+        if (partial) return fail("recognition-no-final", { detail, partial, heardSound: true });
+        if (err === "no-match") return fail("no-speech", { detail: "nomatch", heardSound: gotSound });
+        if (err === "aborted" && job.userCancel) return fail("busy", { error: "cancelled", message: "已取消。" });
         const code = SR_ERR[err] || (err ? "recognition-failed" : "no-speech");
-        if (code === "cancelled") return job.finish(fail("busy", { error: "cancelled", message: "已取消。" }));
-        job.finish(fail(code, { detail: err || "ended-without-result", heardSound: gotSound }));
+        return fail(code, { detail: err || detail, heardSound: gotSound });
+      };
+      r.onend = () => {
+        mark(diag, "end");
+        if (alts && alts.length) return job.finish({ ok: true, alts, conf, source: "browser" });
+        job.finish(noText("ended-without-result"));
       };
       job.t = setTimeout(() => {
+        mark(diag, "timeout-stop");
         try {
           r.stop();
         } catch (e) {}
-        setTimeout(() => job.finish(alts ? { ok: true, alts, conf, source: "browser" } : fail("no-speech", { detail: "timeout" })), 1500);
+        // 已呼叫 stop：等最後結果或 end，最多 1.5 秒，不無限等待
+        setTimeout(() => job.finish(alts ? { ok: true, alts, conf, source: "browser" } : noText("timeout")), 1500);
       }, o.maxMs || 8000);
       job.abort = () => {
         try {
@@ -752,13 +838,19 @@
         } catch (e) {}
       };
       job.soft = () => {
+        mark(diag, "user-stop");
         try {
           r.stop();
         } catch (e) {}
+        // 「說完了」之後最多再等 4 秒：瀏覽器沒送 end 也不卡住
+        clearTimeout(job.t);
+        job.t = setTimeout(() => job.finish(alts ? { ok: true, alts, conf, source: "browser" } : noText("stop-no-end")), 4000);
       };
       try {
+        mark(diag, "start-called");
         r.start();
       } catch (e) {
+        mark(diag, "start-threw");
         job.finish(fail("recognition-failed", { detail: e && e.message }));
       }
     });
@@ -803,6 +895,7 @@
   function cancelListen() {
     const j = lis;
     if (!j) return;
+    j.userCancel = true; // abort 會送出 aborted：這是使用者取消，不是系統中斷
     if (j.abort) j.abort();
     if (rec) rec.discard = true;
     j.cancel();
@@ -1025,6 +1118,8 @@
     listen,
     stopListen,
     cancelListen,
+    lastDiagnostics: () => lastDiag,
+    diagSummary,
     compare,
     useFile,
     clearRecording,
