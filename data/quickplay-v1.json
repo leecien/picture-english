@@ -1,0 +1,164 @@
+{
+ "schemaVersion": 1,
+ "note": "A-VOCAB-QUICKPLAY-01 單字接力。所有句子都直接引用已審核來源（data/vocab-reviewed.json 的例句、data/scenes.json 的情境句），不另寫新句子；搭配是那些句子裡原樣的片段。每題選項由人工挑選，確保只有一個合理答案。",
+ "rounds": [
+  {
+   "id": "travel-airport",
+   "topic": "travel",
+   "title": "機場報到接力",
+   "situation": "要搭飛機出國：在機場櫃檯報到、拿登機資訊、找登機門。",
+   "words": [
+    {
+     "w": "passport",
+     "zh": "護照",
+     "intro": {
+      "en": "May I see your passport, please?",
+      "zh": "請出示您的護照。",
+      "src": "vocab:passport"
+     },
+     "gap": {
+      "en": "Here is my passport.",
+      "zh": "這是我的護照。",
+      "src": "scene:travel/airport",
+      "options": [
+       "passport",
+       "seat",
+       "flight"
+      ]
+     },
+     "pair": {
+      "left": "see your ___",
+      "src": "vocab:passport",
+      "zh": "出示你的___"
+     }
+    },
+    {
+     "w": "suitcase",
+     "zh": "行李箱",
+     "intro": {
+      "en": "My suitcase is too heavy.",
+      "zh": "我的行李箱太重了。",
+      "src": "vocab:suitcase"
+     },
+     "gap": {
+      "en": "Yes, I have one suitcase.",
+      "zh": "有，我有一個行李箱。",
+      "src": "scene:travel/airport",
+      "options": [
+       "suitcase",
+       "gate",
+       "airport"
+      ]
+     },
+     "pair": {
+      "left": "a large black ___",
+      "src": "scene:travel/baggage",
+      "zh": "一個大的黑色___"
+     }
+    },
+    {
+     "w": "seat",
+     "zh": "座位",
+     "intro": {
+      "en": "Is this seat taken?",
+      "zh": "這個位子有人坐嗎？",
+      "src": "vocab:seat"
+     },
+     "gap": {
+      "en": "Can I have a window seat?",
+      "zh": "可以給我靠窗的座位嗎？",
+      "src": "scene:travel/airport",
+      "options": [
+       "seat",
+       "passport",
+       "gate"
+      ]
+     },
+     "pair": {
+      "left": "a window ___",
+      "src": "scene:travel/airport",
+      "zh": "靠窗的___"
+     },
+     "spell": true
+    },
+    {
+     "w": "gate",
+     "zh": "登機門",
+     "intro": {
+      "en": "Our flight boards at Gate 12.",
+      "zh": "我們的班機在 12 號登機門登機。",
+      "src": "vocab:gate"
+     },
+     "gap": {
+      "en": "Which gate should I go to?",
+      "zh": "我應該去哪個登機門？",
+      "src": "scene:travel/airport",
+      "options": [
+       "gate",
+       "suitcase",
+       "passport"
+      ]
+     },
+     "pair": {
+      "left": "boards at ___ 12",
+      "src": "vocab:gate",
+      "zh": "在 12 號___登機"
+     },
+     "spell": true
+    },
+    {
+     "w": "flight",
+     "zh": "班機",
+     "intro": {
+      "en": "My flight leaves at seven in the morning.",
+      "zh": "我的班機早上七點起飛。",
+      "src": "vocab:flight"
+     },
+     "gap": {
+      "en": "Will I miss my connecting flight?",
+      "zh": "我會趕不上轉機嗎？",
+      "src": "scene:travel/airport",
+      "options": [
+       "flight",
+       "seat",
+       "suitcase"
+      ]
+     },
+     "pair": {
+      "left": "my connecting ___",
+      "src": "scene:travel/airport",
+      "zh": "我要轉乘的___"
+     }
+    },
+    {
+     "w": "airport",
+     "zh": "機場",
+     "intro": {
+      "en": "How long does it take to get to the airport?",
+      "zh": "到機場要多久？",
+      "src": "vocab:airport"
+     },
+     "gap": {
+      "en": "How much is it to the airport?",
+      "zh": "到機場多少錢？",
+      "src": "scene:travel/taxi",
+      "options": [
+       "airport",
+       "passport",
+       "suitcase"
+      ]
+     },
+     "pair": {
+      "left": "get to the ___",
+      "src": "vocab:airport",
+      "zh": "到___去"
+     }
+    }
+   ],
+   "extra": [
+    "ticket",
+    "luggage"
+   ]
+  }
+ ]
+}
